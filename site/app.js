@@ -10,13 +10,15 @@
 {
 const $ = id => document.getElementById(id);
 const CFG_KEY = 'wt.cfg';
-const PATHS = { txns: 'data/transactions.csv', vals: 'data/valuations.csv', splits: 'data/splits.csv' };
-const HEAD = { txns: ['id','date','account','ticker','shares','price','note'], vals: ['id','date','ticker','price','note'] };
+const PATHS = { txns: 'data/transactions.csv', vals: 'data/valuations.csv', splits: 'data/splits.csv', accts: 'data/accounts.csv', tax: 'data/tax.json' };
+const HEAD = { txns: ['id','date','account','ticker','shares','price','note'], vals: ['id','date','ticker','price','note'], accts: ['account','tax'] };
 const PRESET_ACCOUNTS = ['Traditional 401k','Roth 401k','Traditional IRA','Roth IRA','HSA','Brokerage','529','Cash'];
 const COLORS = ['#1240e0','#12a37f','#e08a12','#b0249b','#0fa3d6','#6b4ce0','#c2261b','#5f7a12','#8a5a2b','#d14f8a'];
 
 let cfg = loadCfg();
-const S = { txns: [], vals: [], shas: {}, prices: {}, splits: {}, status: null, model: null };
+const S = { txns: [], vals: [], accts: [], taxCfg: {}, shas: {}, prices: {}, splits: {}, status: null, model: null };
+const TAX_DEFAULT = { filing: 'single', otherIncome: 0, stateRate: 0, under59: true };
+const TYPE_LABEL = { pretax: 'Pre-tax (Traditional)', roth: 'Roth', taxable: 'Taxable' };
 let range = 'ALL', mode = 'total', side = 'buy', chart = null;
 
 /* ---------- small helpers ---------- */
@@ -116,11 +118,14 @@ async function load() {
   if (!cfg) { openSettings(); setStatus('Not connected'); return; }
   setStatus('Loading…');
   try {
-    const [tx, va, sp, dir, st] = await Promise.all([
+    const [tx, va, sp, dir, st, ac, tc] = await Promise.all([
       getFile(PATHS.txns), getFile(PATHS.vals), getFile(PATHS.splits),
       gh(`/contents/data/prices?${ref()}`).then(r => r.json()).catch(e => { if (e.status === 404) return []; throw e; }),
-      getFile('data/prices/_status.json'),
+      getFile('data/prices/_status.json'), getFile(PATHS.accts), getFile(PATHS.tax),
     ]);
+    S.accts = csvObjects(ac.text); S.shas.accts = ac.sha;
+    try { S.taxCfg = tc.text ? JSON.parse(tc.text) : {}; } catch { S.taxCfg = {}; }
+    S.shas.tax = tc.sha; taxDirty = false;
     S.txns = csvObjects(tx.text); S.shas.txns = tx.sha;
     S.vals = csvObjects(va.text); S.shas.vals = va.sha;
     S.splits = {};
@@ -208,13 +213,33 @@ function buildModel() {
     const [account, ticker] = key.split('\u0000');
     return { account, ticker, shares: sh, price: priceOf[ticker][N - 1], value: sh * priceOf[ticker][N - 1], kind: kind[ticker], asOf: last[ticker]?.[0] };
   });
-  return { days, byAcct, total, accounts, holdings, kind };
+  // Purchase lots (FIFO) and net money invested per account, for the tax estimate.
+  const lots = new Map(), invested = {}, noBasis = new Set();
+  for (const r of txns) {
+    const a = r.account || 'Unassigned', key = a + '\u0000' + r.ticker;
+    const f = kind[r.ticker] === 'market' ? splitFactor(r.ticker, r.date) : 1;
+    if (isFinite(r.price)) invested[a] = (invested[a] || 0) + r.shares * r.price; else noBasis.add(r.ticker);
+    if (!lots.has(key)) lots.set(key, []);
+    const L = lots.get(key);
+    if (r.shares > 0) L.push({ date: r.date, shares: r.shares * f, basis: isFinite(r.price) ? r.shares * r.price : 0 });
+    else for (let rem = -r.shares * f; rem > 1e-9 && L.length;) {
+      const l = L[0], take = Math.min(rem, l.shares);
+      l.basis -= l.basis * take / l.shares; l.shares -= take; rem -= take;
+      if (l.shares <= 1e-9) L.shift();
+    }
+  }
+  const lotsByAcct = {};
+  for (const [key, L] of lots) {
+    const [a, t] = key.split('\u0000'), px = priceOf[t][N - 1];
+    for (const l of L) (lotsByAcct[a] ||= []).push({ date: l.date, ticker: t, value: l.shares * px, basis: l.basis });
+  }
+  return { days, byAcct, total, accounts, holdings, kind, invested, lotsByAcct, noBasis };
 }
 
 /* ---------- render ---------- */
 function render() {
   S.model = buildModel();
-  fillLists(); renderChart(); renderHoldings(); renderTxns(); renderVals();
+  fillLists(); renderChart(); renderHoldings(); renderTxns(); renderVals(); renderTaxes();
   const st = S.status;
   let msg = st?.updated ? 'Prices updated ' + new Date(st.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No prices fetched yet';
   if (st?.failed?.length) msg += ' · could not fetch ' + st.failed.join(', ');
@@ -535,6 +560,89 @@ $('impGo').addEventListener('click', async () => {
   render(); toast(`Imported ${out.length} rows`);
   if (kind === 'txns') watchPrices('Fetching price history for imported tickers…');
 });
+
+/* ---------- taxes: "if I withdrew everything today" ---------- */
+let taxDirty = false; // the tax form has unsaved edits
+
+function acctType(a) { const r = S.accts.find(x => x.account === a); return r && TYPE_LABEL[r.tax] ? r.tax : Tax.guessType(a); }
+function taxSettings() {
+  return { filing: $('tFiling').value, otherIncome: Math.max(0, parseNum($('tOther').value) || 0),
+    stateRate: Math.max(0, parseNum($('tState').value) || 0), under59: $('tUnder59').checked };
+}
+function fillTaxForm() {
+  const c = { ...TAX_DEFAULT, ...S.taxCfg };
+  $('tFiling').value = c.filing === 'mfj' ? 'mfj' : 'single';
+  $('tOther').value = c.otherIncome || ''; $('tState').value = c.stateRate || ''; $('tUnder59').checked = !!c.under59;
+}
+function taxResult() {
+  const M = S.model; if (!M || !window.Tax) return null;
+  const types = {};
+  for (const sel of document.querySelectorAll('#acctTypes select')) types[sel.dataset.a] = sel.value;
+  const accts = M.accounts.map(a => ({ name: a, type: types[a] || acctType(a), value: M.byAcct[a][M.days.length - 1],
+    invested: M.invested[a] || 0, lots: M.lotsByAcct[a] || [] })).filter(a => Math.abs(a.value) > 0.005);
+  return Tax.estimate(accts, taxSettings(), todayISO());
+}
+function renderTaxes() {
+  if (!taxDirty) fillTaxForm();
+  const cur = {};
+  if (taxDirty) for (const sel of document.querySelectorAll('#acctTypes select')) cur[sel.dataset.a] = sel.value;
+  $('acctTypes').innerHTML = (S.model ? S.model.accounts : []).map(a => {
+    const v = cur[a] || acctType(a), saved = S.accts.some(x => x.account === a);
+    return `<label>${esc(a)}${saved ? '' : ' <span class="tag">guessed</span>'}<select data-a="${esc(a)}">` +
+      Object.entries(TYPE_LABEL).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('') + '</select></label>';
+  }).join('');
+  drawTax();
+}
+function drawTax() {
+  const r = taxResult();
+  if (!r) { for (const id of ['keep', 'afterTax']) $(id).textContent = '—'; for (const id of ['taxBar', 'taxTable', 'taxAccts']) $(id).innerHTML = ''; return; }
+  const st = taxSettings();
+  $('afterTax').textContent = money(r.keep);
+  $('keep').textContent = money(r.keep);
+  $('keepSub').textContent = `of ${money(r.value)}, after about ${money(r.total)} in taxes and penalties (${pct(r.total, r.value)}).`;
+  const parts = [['Kept', r.keep, 'k'], ['Federal income tax', r.incomeTax, 'i'], ['Federal capital gains tax', r.gainsTax, 'g'],
+    ['Net investment income tax', r.niit, 'n'], ['State income tax', r.state, 's'], ['Early withdrawal penalty', r.penalty, 'p']];
+  const why = {
+    k: 'what would land in your bank account',
+    i: [`${money(r.pre)} of pre-tax money`, st.under59 && r.rothEarnings > 0 ? `${money(r.rothEarnings)} of Roth earnings` : '',
+        r.shortTerm > 0 ? `${money(r.shortTerm)} of short-term gains` : ''].filter(Boolean).join(', ') + ', taxed as income on top of your other income',
+    g: `${money(Math.max(0, r.longTerm))} of long-term gains (held over a year), at 0, 15 or 20%`,
+    n: '3.8% of investment gains above the income threshold',
+    s: `${st.stateRate}% of the withdrawn income and gains`,
+    p: st.under59 ? `10% of pre-tax money${r.rothEarnings > 0 ? ' and Roth earnings' : ''}, before age 59½` : 'none at 59½ or older',
+  };
+  $('taxBar').innerHTML = parts.filter(p => p[1] > 0.5).map(([l, v, c]) =>
+    `<span class="c-${c}" style="width:${(v / r.value * 100).toFixed(2)}%" title="${esc(l)}: ${esc(money(v))}"></span>`).join('');
+  $('taxTable').innerHTML = '<tbody>' + parts.map(([l, v, c]) =>
+    `<tr><td><span class="dot c-${c}"></span>${esc(l)}<div class="hint">${esc(why[c])}</div></td><td class="n">${money(v)}</td></tr>`).join('') +
+    `<tr class="sub"><td>Total value today</td><td class="n">${money(r.value)}</td></tr></tbody>`;
+  $('taxAccts').innerHTML = '<thead><tr><th>Account</th><th>Type</th><th class="n">Value</th><th class="n">Gain or earnings</th></tr></thead><tbody>' +
+    r.rows.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(TYPE_LABEL[a.type])}</td><td class="n">${money(a.value)}</td><td class="n">` +
+      (a.gain === null ? '—' : money(a.gain)) + (a.type === 'taxable' && Math.abs(a.shortTerm) > 0.5 ? ` <span class="hint">(${money(a.shortTerm)} short-term)</span>` : '') +
+      '</td></tr>').join('') + '</tbody>';
+  const nb = [...(S.model?.noBasis || [])].filter(t => !isCash(t));
+  $('taxWarn').textContent = nb.length ? `No purchase price recorded for ${nb.join(', ')}: counted as cost $0, so the tax on them is overstated.` : '';
+}
+$('p-taxes').addEventListener('input', () => { taxDirty = true; drawTax(); });
+$('p-taxes').addEventListener('change', () => { taxDirty = true; drawTax(); });
+$('taxForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const out = taxSettings();
+  const rows = [...document.querySelectorAll('#acctTypes select')].map(sel => ({ account: sel.dataset.a, tax: sel.value }));
+  const ok = await guarded($('taxSave'), 'Saving…', async () => {
+    await updateCsv('accts', old => [...old.filter(o => !rows.some(r => r.account === o.account)), ...rows], 'Set account tax types');
+    await putJson(PATHS.tax, out, 'Update tax settings');
+  });
+  if (ok) { S.taxCfg = out; taxDirty = false; render(); toast('Saved for all your devices'); }
+});
+async function putJson(path, obj, message) {
+  const text = JSON.stringify(obj, null, 1) + '\n';
+  try { S.shas.tax = await putFile(path, text, S.shas.tax, message); }
+  catch (e) {
+    if (e.status !== 409 && e.status !== 422) throw e;
+    S.shas.tax = (await getFile(path)).sha; S.shas.tax = await putFile(path, text, S.shas.tax, message);
+  }
+}
 
 /* ---------- tabs, ranges, settings ---------- */
 function bindSeg(id, attr, fn) {

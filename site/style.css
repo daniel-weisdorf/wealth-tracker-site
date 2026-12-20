@@ -50,6 +50,7 @@ th{font-size:13px;color:var(--mute);font-weight:500}
 td.n,th.n{text-align:end;font-variant-numeric:tabular-nums}
 tr.sub td{background:var(--zone);font-weight:600}
 td .x{min-height:36px;padding:0 10px;font-size:13px}
+label .tag{justify-self:start}
 .tag{font-size:12px;background:var(--zone);color:var(--blue2);border-radius:6px;padding:2px 6px;margin-inline-start:6px}
 .bad td{color:var(--down)}
 #impTickers{margin:12px 0}
@@ -58,4 +59,12 @@ dialog{border:0;border-radius:14px;padding:20px;max-width:560px;width:calc(100% 
 dialog::backdrop{background:#0a0d18aa}
 dialog h2{margin:0;font-size:24px}
 .toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;max-width:calc(100% - 32px);z-index:9;font-size:15px}
+h3{font:600 20px/1.2 "Space Grotesk",Inter,sans-serif;margin:24px 0 0}
+.taxbar{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:16px 0 8px;background:var(--zone)}
+.taxbar span{display:block;min-width:2px}
+.taxtable td{white-space:normal}.taxtable .hint{margin-top:2px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-inline-end:8px}
+.c-k{background:#1240e0}.c-i{background:#e08a12}.c-g{background:#b0249b}.c-n{background:#6b4ce0}.c-s{background:#12a37f}.c-p{background:#c2261b}
+details{margin-top:24px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+details li{margin:6px 0}
 @media(max-width:600px){table{font-size:13px}.bar{gap:8px}.bar h1{font-size:18px}.strip .ghost{min-height:36px;padding:0 10px;font-size:14px}.status{order:3;width:100%;padding-bottom:8px}}

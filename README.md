@@ -9,3 +9,5 @@ through the GitHub API, with a fine-grained token that each browser keeps in its
 own local storage after you enter it under **Settings**.
 
 Pushing a change under `site/` redeploys the page (`.github/workflows/pages.yml`).
+
+Tests for the tax estimate: `node --test tests/tax.test.js`

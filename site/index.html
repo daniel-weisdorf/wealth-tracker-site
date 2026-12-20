@@ -31,6 +31,10 @@
         <div class="label" id="chgLabel">Change</div>
         <div class="mid" id="chg">—</div>
       </div>
+      <div>
+        <div class="label">After taxes, if withdrawn today</div>
+        <div class="mid" id="afterTax">—</div>
+      </div>
     </div>
     <div class="controls">
       <div class="seg" id="ranges" role="group" aria-label="Range">
@@ -49,6 +53,7 @@
     <button data-t="holdings">Holdings</button>
     <button data-t="txns">Transactions</button>
     <button data-t="vals">Valuations</button>
+    <button data-t="taxes">Taxes</button>
     <button data-t="import">Import</button>
   </nav>
 
@@ -94,6 +99,37 @@
     <div class="scroll"><table id="valTable"></table></div>
   </section>
 
+  <!-- Taxes -->
+  <section class="panel" id="p-taxes" hidden>
+    <div class="label">If you withdrew everything today, you'd keep about</div>
+    <div class="big" id="keep">—</div>
+    <p class="hint" id="keepSub"></p>
+    <div class="taxbar" id="taxBar" aria-hidden="true"></div>
+    <table id="taxTable" class="taxtable"></table>
+    <p class="hint down" id="taxWarn"></p>
+    <form id="taxForm" class="grid" autocomplete="off">
+      <h3 class="wide">Your situation</h3>
+      <label>Filing status<select id="tFiling"><option value="single">Single</option><option value="mfj">Married filing jointly</option></select></label>
+      <label>Other taxable income this year<input id="tOther" inputmode="decimal" placeholder="e.g. your salary"></label>
+      <label>State income tax rate (%)<input id="tState" inputmode="decimal" placeholder="0 if none"></label>
+      <label class="check"><input type="checkbox" id="tUnder59"> Under age 59½</label>
+      <h3 class="wide">Account types</h3>
+      <div id="acctTypes" class="grid wide"></div>
+      <button class="primary wide" id="taxSave">Save for all devices</button>
+    </form>
+    <div class="scroll"><table id="taxAccts"></table></div>
+    <details>
+      <summary>How this is estimated</summary>
+      <ul class="hint">
+        <li><b>Pre-tax</b> accounts are taxed in full as income, through the 2026 federal brackets after the standard deduction, plus 10% before age 59½.</li>
+        <li><b>Roth</b> accounts are tax-free. Before 59½, their earnings (value minus the money you put in) are taxed as income plus 10%; your contributions come out free.</li>
+        <li><b>Taxable</b> accounts owe tax on gains only. Each purchase is tracked separately and sold first-in, first-out: held over a year is long-term (0, 15 or 20%, stacked on top of your income), otherwise it's taxed as income. RSUs' cost is their price at vest. Up to $3,000 of net loss offsets income.</li>
+        <li>Only the extra tax counts: tax you'd owe on your other income anyway is left out. The 3.8% net investment income tax applies above $200,000 of income ($250,000 joint).</li>
+        <li>State tax is one flat rate on the withdrawn income and gains. Not included: AMT, phase-outs, Roth 5-year rules, after-tax money inside a Traditional account, and the rule of 55.</li>
+      </ul>
+    </details>
+  </section>
+
   <!-- Import -->
   <section class="panel" id="p-import" hidden>
     <p>Paste CSV (or tab-separated text copied from a spreadsheet), or choose a file. The first row must be the column names.</p>
@@ -133,6 +169,7 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="tax.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
