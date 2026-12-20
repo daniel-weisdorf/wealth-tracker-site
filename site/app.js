@@ -240,7 +240,7 @@ function renderChart() {
   const end = M.total[N - 1], begin = M.total[i0], diff = end - begin;
   $('total').textContent = money(end);
   $('chgLabel').textContent = range === 'ALL' ? 'Change since ' + fmtDate(M.days[i0], true) : 'Change, ' + range;
-  $('chg').textContent = (diff >= 0 ? '+' : '') + money(diff) + (begin > 0 ? ` (${diff >= 0 ? '+' : ''}${(diff / begin * 100).toFixed(1)}%)` : '');
+  $('chg').textContent = (diff >= 0 ? '+' : '') + money(diff) + (begin > 0 && range !== 'ALL' ? ` (${diff >= 0 ? '+' : ''}${(diff / begin * 100).toFixed(1)}%)` : '');
   $('chg').className = 'mid ' + (diff >= 0 ? 'up' : 'down');
 
   // Thin out long ranges to ~1000 points so phones stay smooth.
