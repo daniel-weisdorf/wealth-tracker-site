@@ -67,7 +67,16 @@
       <label>Account<input id="txAccount" list="accountList" required placeholder="Roth 401k"></label>
       <label>Ticker<input id="txTicker" list="tickerList" required placeholder="VTI" autocapitalize="characters"></label>
       <label>Shares<input id="txShares" type="number" step="any" min="0" inputmode="decimal" required placeholder="10"></label>
-      <label>Price per share<input id="txPrice" type="number" step="any" min="0" inputmode="decimal" placeholder="250.00"></label>
+      <div class="pricefield">
+        <label for="txPrice" id="txPriceLabel">Price per share</label>
+        <div class="pricerow">
+          <input id="txPrice" inputmode="decimal" placeholder="250.00">
+          <div class="seg" id="priceMode" role="group" aria-label="Price is per share or total">
+            <button type="button" data-p="each" class="on">Per share</button><button type="button" data-p="total">Total</button>
+          </div>
+        </div>
+        <div class="hint" id="txCalc"></div>
+      </div>
       <label>Note<input id="txNote" placeholder="optional"></label>
       <label class="check wide"><input type="checkbox" id="txCustom"> Custom ticker (private stock, unlisted fund): no market price, value it with valuations</label>
       <p class="hint wide" id="txHint">Price is optional for listed tickers (it's only the cost). Use ticker <b>$CASH</b> for cash: shares = dollars.</p>

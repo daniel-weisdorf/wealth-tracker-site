@@ -355,12 +355,43 @@ async function guarded(btn, label, fn) {
   finally { btn.disabled = false; btn.textContent = old; }
 }
 
+// The price field takes a price per share or the transaction's total; we always store per share.
+let priceMode = 'each';
+try { if (localStorage.getItem('wt.priceMode') === 'total') priceMode = 'total'; } catch {}
+function perSharePrice() {
+  const v = Math.abs(parseNum($('txPrice').value)), sh = +$('txShares').value;
+  if (!isFinite(v)) return NaN;
+  return priceMode === 'total' ? (sh > 0 ? v / sh : NaN) : v;
+}
+const fmtPrice = v => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+function showPriceCalc() {
+  const p = perSharePrice(), sh = +$('txShares').value;
+  $('txCalc').textContent = !isFinite(p) || !(sh > 0) ? '' :
+    priceMode === 'total' ? `= ${fmtPrice(p)} per share` : `= ${money(p * sh, 2)} total`;
+}
+function setPriceMode(m) {
+  priceMode = m;
+  for (const b of $('priceMode').children) b.classList.toggle('on', b.dataset.p === m);
+  $('txPriceLabel').textContent = m === 'total' ? 'Total amount' : 'Price per share';
+  $('txPrice').placeholder = m === 'total' ? '2,500.00' : '250.00';
+  try { localStorage.setItem('wt.priceMode', m); } catch {}
+  showPriceCalc();
+}
+$('priceMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setPriceMode(b.dataset.p); });
+for (const id of ['txPrice', 'txShares']) $(id).addEventListener('input', showPriceCalc);
+
 $('txForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const ticker = T($('txTicker').value), shares = +$('txShares').value, priceStr = $('txPrice').value.trim();
+  const ticker = T($('txTicker').value), shares = +$('txShares').value, raw = $('txPrice').value.trim();
   const custom = $('txCustom').checked;
   if (!ticker || !(shares > 0)) return toast('Enter a ticker and a positive number of shares.');
-  if (custom && priceStr === '') return toast('A custom ticker needs a price per share: it becomes its first valuation.');
+  let priceStr = '';
+  if (raw) {
+    const p = perSharePrice();
+    if (!isFinite(p)) return toast('Price not understood: enter a number such as 1,234.56.');
+    priceStr = String(+p.toFixed(6));
+  }
+  if (custom && priceStr === '') return toast('A custom ticker needs a price: it becomes its first valuation.');
   const row = { id: newId(), date: $('txDate').value, account: $('txAccount').value.trim(), ticker,
     shares: String(side === 'sell' ? -shares : shares), price: priceStr, note: $('txNote').value.trim() };
   const ok = await guarded($('txSubmit'), 'Saving…', async () => {
@@ -369,7 +400,7 @@ $('txForm').addEventListener('submit', async e => {
     await updateCsv('txns', rows => [...rows, row], `${side === 'sell' ? 'Sell' : 'Buy'} ${num(shares)} ${ticker} (${row.account})`);
   });
   if (!ok) return;
-  ['txShares', 'txPrice', 'txNote'].forEach(id => $(id).value = '');
+  ['txShares', 'txPrice', 'txNote'].forEach(id => $(id).value = ''); showPriceCalc();
   render(); toast(`Saved: ${side} ${num(shares)} ${ticker}`);
   if (!custom && !isCash(ticker) && !S.prices[ticker]) watchPrices('Fetching prices for ' + ticker + '…');
 });
@@ -673,6 +704,7 @@ $('sForget').addEventListener('click', () => {
   cfg = null; $('settings').close(); toast('Token removed from this device'); setStatus('Not connected');
 });
 
+setPriceMode(priceMode);
 const t0 = todayISO(); $('txDate').value = t0; $('valDate').value = t0;
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderChart, 250); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', renderChart);

@@ -38,6 +38,9 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;width:100%}
 textarea{font-family:ui-monospace,Menlo,monospace;font-size:14px;margin:12px 0}
 input[type=file]{border:0;padding:8px 0}
+.pricefield{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.pricerow{display:flex;gap:8px;align-items:center}.pricerow input{flex:1}.pricerow .seg{flex:none;flex-wrap:nowrap}
+#txCalc{min-height:1.2em}
 .check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px}
 .check input{width:22px;min-height:22px;flex:none}
 .hint{font-size:13px;color:var(--mute);margin:0}
