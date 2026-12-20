@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wealth tracker</title>
+<meta name="theme-color" content="#1240e0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="strip">
+  <div class="wrap bar">
+    <h1>Wealth tracker</h1>
+    <div class="status" id="status">Loading…</div>
+    <button class="ghost" id="refreshBtn" type="button" title="Ask GitHub to fetch the latest closing prices">Refresh prices</button>
+    <button class="ghost" id="settingsBtn" type="button" aria-label="Settings">Settings</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="kpis">
+      <div>
+        <div class="label">Total today</div>
+        <div class="big" id="total">—</div>
+      </div>
+      <div>
+        <div class="label" id="chgLabel">Change</div>
+        <div class="mid" id="chg">—</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="ranges" role="group" aria-label="Range">
+        <button data-r="1M">1M</button><button data-r="6M">6M</button><button data-r="YTD">YTD</button><button data-r="1Y">1Y</button><button data-r="5Y">5Y</button><button data-r="ALL" class="on">All</button>
+      </div>
+      <div class="seg" id="modes" role="group" aria-label="Breakdown">
+        <button data-m="total" class="on">Total</button><button data-m="account">By account</button>
+      </div>
+    </div>
+    <div class="chartbox"><canvas id="chart" aria-label="Wealth over time"></canvas></div>
+    <p class="empty" id="emptyMsg" hidden>No transactions yet. Add one below, or import your old line items.</p>
+  </section>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button data-t="add" class="on">Add</button>
+    <button data-t="holdings">Holdings</button>
+    <button data-t="txns">Transactions</button>
+    <button data-t="vals">Valuations</button>
+    <button data-t="import">Import</button>
+  </nav>
+
+  <!-- Add transaction -->
+  <section class="panel" id="p-add">
+    <form id="txForm" class="grid" autocomplete="off">
+      <div class="seg wide" id="side" role="group" aria-label="Buy or sell">
+        <button type="button" data-s="buy" class="on">Buy</button><button type="button" data-s="sell">Sell</button>
+      </div>
+      <label>Date<input type="date" id="txDate" required></label>
+      <label>Account<input id="txAccount" list="accountList" required placeholder="Roth 401k"></label>
+      <label>Ticker<input id="txTicker" list="tickerList" required placeholder="VTI" autocapitalize="characters"></label>
+      <label>Shares<input id="txShares" type="number" step="any" min="0" inputmode="decimal" required placeholder="10"></label>
+      <label>Price per share<input id="txPrice" type="number" step="any" min="0" inputmode="decimal" placeholder="250.00"></label>
+      <label>Note<input id="txNote" placeholder="optional"></label>
+      <label class="check wide"><input type="checkbox" id="txCustom"> Custom ticker (private stock, unlisted fund): no market price, value it with valuations</label>
+      <p class="hint wide" id="txHint">Price is optional for listed tickers (it's only the cost). Use ticker <b>$CASH</b> for cash: shares = dollars.</p>
+      <button class="primary wide" id="txSubmit">Save transaction</button>
+    </form>
+  </section>
+
+  <!-- Holdings -->
+  <section class="panel" id="p-holdings" hidden>
+    <div class="scroll"><table id="holdTable"></table></div>
+  </section>
+
+  <!-- Transactions -->
+  <section class="panel" id="p-txns" hidden>
+    <input id="txSearch" class="search" placeholder="Filter by ticker, account or note" type="search">
+    <div class="scroll"><table id="txTable"></table></div>
+  </section>
+
+  <!-- Valuations -->
+  <section class="panel" id="p-vals" hidden>
+    <form id="valForm" class="grid" autocomplete="off">
+      <label>Custom ticker<input id="valTicker" list="customList" required placeholder="ACME-PRIVATE" autocapitalize="characters"></label>
+      <label>As of<input type="date" id="valDate" required></label>
+      <label>Value per share<input id="valPrice" type="number" step="any" min="0" inputmode="decimal" required placeholder="12.50"></label>
+      <label>Note<input id="valNote" placeholder="e.g. 409A, Series C"></label>
+      <button class="primary wide" id="valSubmit">Save valuation</button>
+    </form>
+    <p class="hint">A valuation holds until the next one. Any ticker with a valuation is treated as custom and never looked up on the market.</p>
+    <div class="scroll"><table id="valTable"></table></div>
+  </section>
+
+  <!-- Import -->
+  <section class="panel" id="p-import" hidden>
+    <p>Paste CSV (or tab-separated text copied from a spreadsheet), or choose a file. The first row must be the column names.</p>
+    <div class="seg" id="impKind" role="group" aria-label="Import as">
+      <button type="button" data-k="txns" class="on">Transactions</button><button type="button" data-k="vals">Valuations</button>
+    </div>
+    <input type="file" id="impFile" accept=".csv,.tsv,.txt,text/csv">
+    <textarea id="impText" rows="6" placeholder="Date,Account,Symbol,Quantity,Price&#10;2021-03-01,Roth IRA,VTI,10,198.20"></textarea>
+    <div id="impMap" class="grid"></div>
+    <div id="impTickers"></div>
+    <div id="impPreview" class="scroll"></div>
+    <button class="primary" id="impGo" type="button" disabled>Import</button>
+  </section>
+</main>
+
+<datalist id="accountList"></datalist>
+<datalist id="tickerList"></datalist>
+<datalist id="customList"></datalist>
+
+<dialog id="settings">
+  <form method="dialog" id="setForm" class="grid">
+    <h2 class="wide">Connect your data repo</h2>
+    <p class="wide hint">Your entries are saved as commits to a GitHub repository. The token stays in this browser only; enter it once on each device.</p>
+    <label>Owner<input id="sOwner" required placeholder="your-github-name" autocapitalize="off"></label>
+    <label>Repository<input id="sRepo" required placeholder="wealth-tracker" autocapitalize="off"></label>
+    <label>Branch<input id="sBranch" placeholder="main" autocapitalize="off"></label>
+    <label class="wide">Fine-grained token<input id="sToken" type="password" required placeholder="github_pat_…" autocomplete="off"></label>
+    <p class="wide hint">Create it at github.com → Settings → Developer settings → Fine-grained tokens, limited to this one repository, with <b>Contents: Read and write</b> and <b>Actions: Read and write</b>.</p>
+    <div class="wide row">
+      <button class="primary" id="sSave" value="save">Save and load</button>
+      <button class="ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="ghost danger" id="sForget" type="button">Forget on this device</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
